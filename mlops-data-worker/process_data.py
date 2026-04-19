@@ -63,8 +63,42 @@ def process_trusted(contract_key):
     query = f"SELECT * FROM minio.raw.{table_name}"
     df = pd.read_sql(query, con=trino_engine)
     
-    print(f"[2] Aplicando Curadoria (Drop NA Data Quality Rule)...")
+    # ==============================================================
+    # ADAPTAÇÃO: Tipagem Dinâmica Orientada ao Data Contract
+    # ==============================================================
+    print(f"[2] Aplicando Tipagem Dinâmica baseada no YAML...")
+    schema_types = {}
+    type_mapping = {'categorical': 'string', 'int': 'Int64', 'float': 'float64'}
+    
+    # Lê os tipos das features definidos no yaml
+    for feature in contract.get('features', []):
+        col_name = feature.get('name')
+        col_type = feature.get('dtype')
+        if col_name and col_type:
+            schema_types[col_name] = type_mapping.get(col_type, 'string')
+            
+    # Define o tipo da coluna alvo (Preço no caso de carros)
+    target_col = contract.get('label', {}).get('column')
+    if target_col:
+        is_regression = contract.get('problem', {}).get('type') == 'regression'
+        schema_types[target_col] = 'float64' if is_regression else 'string'
+
+    # Força a conversão no DataFrame do Pandas
+    for col, pandas_type in schema_types.items():
+        if col in df.columns:
+            try:
+                df[col] = df[col].astype(pandas_type)
+            except Exception as e:
+                print(f"Aviso: Não foi possível converter {col} para {pandas_type}. Erro: {e}")
+    # ==============================================================
+
+    print(f"[3] Aplicando Curadoria (Drop NA Data Quality Rule)...")
     tamanho_original = df.shape[0]
+    
+    # Nova regra: remove obrigatoriamente se o Target estiver nulo antes de limpar o resto
+    if target_col in df.columns:
+        df = df.dropna(subset=[target_col])
+        
     df = df.dropna()
     tamanho_curado = df.shape[0]
     print(f"Qualidade: {tamanho_original - tamanho_curado} registros inválidos removidos.")
@@ -79,10 +113,10 @@ def process_trusted(contract_key):
     except Exception:
         print("Criando primeiro snapshot da tabela Trusted.")
 
-    print(f"[3] Salvando parquets acumulados na camada TRUSTED ({s3_path})...")
+    print(f"[4] Salvando parquets acumulados na camada TRUSTED ({s3_path})...")
     df.to_parquet(s3_path, filesystem=get_s3fs(), index=False)
     
-    print(f"[4] Catalogando minio.trusted.{table_name} no Trino...")
+    print(f"[5] Catalogando minio.trusted.{table_name} no Trino...")
     with trino_engine.connect() as con:
         con.execute(text("CREATE SCHEMA IF NOT EXISTS minio.trusted WITH (location = 's3://trusted/')"))
         df.to_sql(table_name, con=trino_engine, schema='trusted', if_exists='replace', index=False, method='multi', chunksize=1000)

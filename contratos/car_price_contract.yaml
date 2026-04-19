@@ -1,0 +1,77 @@
+# ============================================================
+# ML Pipeline Contract — Car Price Prediction
+# ============================================================
+
+metadata:
+  name: car_price_prediction_v1
+  version: "1.0.0"
+  description: Modelo de regressão para estimar o preço de veículos
+  owner: projeto_2025
+  tags: [cars, regression, pricing, mlflow]
+  created_at: "2026-04-19"
+
+problem:
+  type: regression
+  objective: minimize
+  target_metric: rmse
+
+# --- Dados brutos ---
+data:
+  source: s3
+  bucket: landing-zone
+  file_name: car_price_dataset.csv
+  splits:
+    train: 0.80
+    test: 0.20
+  split_strategy: random
+
+# --- Target ---
+label:
+  column: Price
+
+# --- Features (Auto Sklearn.Pipeline) ---
+features:
+  - name: Brand
+    dtype: categorical
+    encoding: onehot
+    missing_strategy: most_frequent
+  - name: Model
+    dtype: categorical
+    encoding: onehot
+    missing_strategy: most_frequent
+  - name: Year
+    dtype: int
+    transformations: [minmax]
+    missing_strategy: median
+  - name: Engine_Size
+    dtype: float
+    transformations: [standard_scaler]
+    missing_strategy: median
+  - name: Fuel_Type
+    dtype: categorical
+    encoding: onehot
+    missing_strategy: most_frequent
+  - name: Transmission
+    dtype: categorical
+    encoding: onehot
+    missing_strategy: most_frequent
+  - name: Mileage
+    dtype: int
+    transformations: [standard_scaler]
+    missing_strategy: median
+  - name: Doors
+    dtype: int
+    transformations: [none]
+    missing_strategy: most_frequent
+  - name: Owner_Count
+    dtype: int
+    transformations: [none]
+    missing_strategy: most_frequent
+
+# --- Algoritmo/Modelo ---
+model:
+  algorithm: xgboost_regressor
+  hyperparameters:
+    n_estimators: 100
+    max_depth: 5
+    learning_rate: 0.1
